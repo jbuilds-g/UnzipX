@@ -1,10 +1,10 @@
 # UnzipX
 
-A lightweight, offline-first Android archive utility. The initial development build uses Kotlin, Jetpack Compose Material 3 and a Rust ZIP engine linked through a small JNI bridge. No broad storage permission, internet permission, tracking or release signing is used.
+A lightweight, offline-first Android archive utility. The initial development build uses Kotlin, Jetpack Compose Material 3 and a Rust ZIP engine linked through a small JNI bridge. No broad storage permission, internet permission, or tracking is used.
 
 ## Development build
 
-Android CI tests the Rust core and Android unit tests, then builds debug APKs for arm64-v8a, armeabi-v7a, x86_64 and universal. Download from Actions after a successful run. No repository signing secrets are needed. Debug signing is automatic; debug builds from different runners may require uninstalling an earlier APK.
+Android CI tests the Rust core and Android unit tests, then builds R8-optimized, resource-shrunk signed release APKs for arm64-v8a, armeabi-v7a, x86_64 and universal on pushes and manual runs. Pull requests run tests without signing secrets. Configure KEYSTORE_BASE64, STORE_PASSWORD and KEY_PASSWORD in repository Actions secrets; the keystore alias is upload. Download APKs from Actions after a successful run.
 
 Local prerequisites: JDK 17, Gradle 9.7.1, Android SDK 36, NDK 28.2.13676358, stable Rust and cargo-ndk 4.1.2. Set ANDROID_NDK_HOME to your NDK directory.
 
@@ -27,4 +27,4 @@ ZIP (stored and deflate), seekable SAF input and direct descriptor output, centr
 - UniFFI, multi-format libarchive/7-Zip backend, 7z/RAR/TAR/XZ/Zstandard support.
 - WorkManager foreground notifications, persistent jobs, bounded parallel extraction and available-space checks.
 - Password support and biometric vault, selective/batch extraction, PDF preview, DocumentsProvider, split archives and repair.
-- Real-device performance measurements, fuzzing and release AAB/signing. The plan's size, memory and startup targets are not yet verified.
+- Real-device performance measurements, fuzzing and release AAB distribution. The plan's size, memory and startup targets are not yet verified.

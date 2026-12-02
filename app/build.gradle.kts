@@ -21,8 +21,22 @@ android {
             isUniversalApk = true
         }
     }
+    val releaseKeyPath = System.getenv("KEYSTORE_PATH")
+    val releaseStorePassword = System.getenv("STORE_PASSWORD")
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+    signingConfigs {
+        if (!releaseKeyPath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeyPath)
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = "upload"
+                keyPassword = requireNotNull(releaseKeyPassword)
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
