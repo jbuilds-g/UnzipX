@@ -1,0 +1,82 @@
+name: Android CI
+
+on:
+  push:
+    branches: [development, main]
+  pull_request:
+    branches: [development, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build UnzipX debug APKs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: temurin
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.1'
+      - name: Install Android SDK and NDK
+        run: sdkmanager "platforms;android-37" "ndk;28.2.13676358"
+      - name: Install Rust Android targets and cargo-ndk
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Run native tests
+        working-directory: native
+        run: cargo test
+      - name: Compile Rust extraction engine
+        working-directory: native
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+        run: cargo ndk -P 24 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../app/src/main/jniLibs build --release
+      - name: Run Android unit tests
+        run: gradle :app:testDebugUnitTest
+      - name: Build debug APKs
+        run: gradle :app:assembleDebug
+      - name: Verify native libraries and APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk="app/build/outputs/apk/debug/app-$abi-debug.apk"
+            test -f "$apk"
+            unzip -l "$apk" | grep "lib/$abi/libunzipx_core.so"
+          done
+          test -f app/build/outputs/apk/debug/app-universal-debug.apk
+      - name: Upload arm64-v8a debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnzipX-arm64-v8a-debug
+          path: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+      - name: Upload armeabi-v7a debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnzipX-armeabi-v7a-debug
+          path: app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+          if-no-files-found: error
+      - name: Upload x86_64 debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnzipX-x86_64-debug
+          path: app/build/outputs/apk/debug/app-x86_64-debug.apk
+          if-no-files-found: error
+      - name: Upload universal debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnzipX-universal-debug
+          path: app/build/outputs/apk/debug/app-universal-debug.apk
+          if-no-files-found: error
