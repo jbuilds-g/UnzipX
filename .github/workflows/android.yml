@@ -27,7 +27,9 @@ jobs:
         with:
           gradle-version: '9.7.1'
       - name: Set up Android SDK command-line tools
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
       - name: Install Android SDK and NDK
         shell: bash
         run: |
