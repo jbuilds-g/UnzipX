@@ -78,16 +78,30 @@ class ArchiveModel(app: Application) : AndroidViewModel(app) {
         val result = withContext(Dispatchers.IO) { task.inspect(uri) }
         info = result; status = "Ready"
     }
-    fun extract(uri: Uri) {
+    fun extract(uri: Uri, selectedIndices: Set<Int>? = null, deleteOriginal: Boolean = false) {
         val archive = info ?: return
         val flattenFolders = flatten
+        val targets = selectEntries(archive.entries, selectedIndices)
+        if (targets.isEmpty()) return
+        val expectedBytes = targets.fold(0L) { total, entry -> Math.addExact(total, entry.size) }
         run("Extracting…") { task ->
             withContext(Dispatchers.IO) {
-                task.extract(archive, uri, flattenFolders) { index, path ->
-                    if (index % 16 == 0) viewModelScope.launch { if (busy && engine === task) status = "Extracting " + (index + 1) + "/" + archive.entries.size + ": " + path }
+                task.extract(archive, uri, flattenFolders, selectedIndices) { index, path ->
+                    if (index % 16 == 0) viewModelScope.launch { if (busy && engine === task) status = "Extracting " + (index + 1) + "/" + targets.size + ": " + path }
                 }
             }
-            status = "Extraction complete"; bytes = archive.totalBytes
+            bytes = expectedBytes
+            if (deleteOriginal) {
+                val deleted = withContext(Dispatchers.IO) { task.deleteArchive(archive.uri) }
+                if (deleted) {
+                    info = null
+                    status = "Extraction complete · Original ZIP deleted"
+                } else {
+                    status = "Extraction complete · Could not delete original ZIP"
+                }
+            } else {
+                status = "Extraction complete"
+            }
         }
     }
     fun preview(entry: ArchiveEntry) {

@@ -38,11 +38,14 @@ import kotlinx.coroutines.*
 import java.util.Locale
 
 import com.jbuilds.unzipx.viewmodel.ArchiveModel
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.saveable.rememberSaveable
 @Composable
-internal fun BrowseScreen(model: ArchiveModel, padding: PaddingValues, open: () -> Unit, extract: () -> Unit) {
+internal fun BrowseScreen(model: ArchiveModel, padding: PaddingValues, open: () -> Unit, extract: (Set<Int>?, Boolean) -> Unit) {
     val info = model.info
     var search by rememberSaveable(info?.uri?.toString()) { mutableStateOf("") }
+    var selected by remember(info?.uri?.toString()) { mutableStateOf(emptySet<Int>()) }
+    var deleteOriginal by remember(info?.uri?.toString()) { mutableStateOf(false) }
             Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (info == null) {
                     Card(Modifier.fillMaxWidth()) {
@@ -54,12 +57,28 @@ internal fun BrowseScreen(model: ArchiveModel, padding: PaddingValues, open: () 
                         }
                     }
                 } else {
+                    val extractLabel = when {
+                        selected.isEmpty() && deleteOriginal -> "Extract & delete"
+                        selected.isEmpty() -> "Extract all"
+                        deleteOriginal -> "Extract & delete (${selected.size})"
+                        else -> "Extract (${selected.size})"
+                    }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(info.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(info.entries.size.toString() + " entries · " + formatSize(info.totalBytes))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clickable(enabled = !model.busy) { deleteOriginal = !deleteOriginal }
+                            ) {
+                                Checkbox(checked = deleteOriginal, onCheckedChange = { deleteOriginal = it }, enabled = !model.busy)
+                                Text("Delete original ZIP after extraction", style = MaterialTheme.typography.bodyMedium)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { extract() }, enabled = !model.busy && info.entries.isNotEmpty()) { Text("Extract all") }
+                                Button(
+                                    onClick = { extract(selected.takeIf { it.isNotEmpty() }, deleteOriginal) },
+                                    enabled = !model.busy && info.entries.isNotEmpty()
+                                ) { Text(extractLabel) }
                                 OutlinedButton(onClick = open, enabled = !model.busy) { Text("Open another") }
                             }
                         }
@@ -78,12 +97,47 @@ internal fun BrowseScreen(model: ArchiveModel, padding: PaddingValues, open: () 
                 }
                 if (info != null) {
                     val entries = remember(info, search) { info.entries.filter { it.path.contains(search, ignoreCase = true) } }
+                    val selectedBytes = remember(info, selected) { info.entries.filter { it.index in selected }.sumOf { it.size } }
+                    if (entries.isNotEmpty() || selected.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (selected.isEmpty()) "Tap items to select specific files"
+                                else "${selected.size} selected · ${formatSize(selectedBytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (entries.any { it.index !in selected }) {
+                                TextButton(
+                                    onClick = { selected = selected + entries.map { it.index } },
+                                    enabled = !model.busy
+                                ) { Text(if (search.isEmpty()) "Select all" else "Select visible") }
+                            }
+                            if (selected.isNotEmpty()) {
+                                TextButton(onClick = { selected = emptySet() }, enabled = !model.busy) { Text("Clear") }
+                            }
+                        }
+                    }
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
                         items(entries, key = { it.index }) { entry ->
+                            val isSelected = entry.index in selected
                             ListItem(
+                                modifier = Modifier.clickable(enabled = !model.busy) {
+                                    selected = toggleEntrySelection(info.entries, selected, entry)
+                                },
                                 headlineContent = { Text(entry.path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = { Text(if (entry.directory) entry.path else entry.path + " · " + formatSize(entry.size), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                leadingContent = { Icon(if (entry.directory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null) },
+                                leadingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = { selected = toggleEntrySelection(info.entries, selected, entry) },
+                                            enabled = !model.busy
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(if (entry.directory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null)
+                                    }
+                                },
                                 trailingContent = { if (!entry.directory) TextButton(onClick = { model.preview(entry) }, enabled = !model.busy && !entry.encrypted && entry.size <= 16 * 1024 * 1024) { Text("Preview") } }
                             )
                             HorizontalDivider()

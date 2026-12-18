@@ -55,12 +55,20 @@ internal fun UnzipApp(model: ArchiveModel) {
     val info = model.info
     LaunchedEffect(info?.uri) { if (info != null) page = Destination.BROWSE }
     BackHandler(enabled = page != Destination.HOME) { page = Destination.HOME }
+    var pendingSelection by remember { mutableStateOf<Set<Int>?>(null) }
+    var pendingDeleteOriginal by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { page = Destination.BROWSE; model.open(it) }
     }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(model::extract) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { model.extract(it, pendingSelection, pendingDeleteOriginal) }
+    }
     val open: () -> Unit = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
-    val extract: () -> Unit = { folder.launch(null) }
+    val extract: (Set<Int>?, Boolean) -> Unit = { selectedIndices, deleteOriginal ->
+        pendingSelection = selectedIndices
+        pendingDeleteOriginal = deleteOriginal
+        folder.launch(null)
+    }
     Scaffold(
         topBar = { TopAppBar(title = { Text(if (page == Destination.HOME) "UnzipX" else page.label) }) },
         bottomBar = {

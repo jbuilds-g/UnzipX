@@ -25,6 +25,18 @@ internal fun layout(name: String, entries: List<ArchiveEntry>, flatten: Boolean)
     return if (flatten && common != null) Layout(common, common) else Layout(fallback, null)
 }
 
+internal fun selectEntries(entries: List<ArchiveEntry>, selectedIndices: Set<Int>?): List<ArchiveEntry> =
+    if (selectedIndices == null) entries else entries.filter { it.index in selectedIndices }
+
+internal fun toggleEntrySelection(entries: List<ArchiveEntry>, selected: Set<Int>, entry: ArchiveEntry): Set<Int> {
+    if (!entry.directory) {
+        return if (entry.index in selected) selected - entry.index else selected + entry.index
+    }
+    val prefix = entry.path.trimEnd('/') + "/"
+    val group = entries.filter { it.index == entry.index || it.path.startsWith(prefix) }.map { it.index }.toSet()
+    return if (group.all { it in selected }) selected - group else selected + group
+}
+
 internal class ArchiveEngine(private val resolver: ContentResolver) {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active: Long = 0
@@ -55,13 +67,19 @@ internal class ArchiveEngine(private val resolver: ContentResolver) {
         require(entries(handle) == info.entries) { "Archive changed; reopen it" }
         NativeZip.preview(handle, entry.index)
     }
-    fun extract(info: ArchiveInfo, tree: Uri, flatten: Boolean, onEntry: (Int, String) -> Unit): Uri = session(info.uri) { handle ->
+    fun deleteArchive(uri: Uri): Boolean = runCatching {
+        DocumentsContract.deleteDocument(resolver, uri)
+    }.getOrDefault(false)
+    fun extract(info: ArchiveInfo, tree: Uri, flatten: Boolean, selectedIndices: Set<Int>? = null, onEntry: (Int, String) -> Unit): Uri = session(info.uri) { handle ->
         val current = entries(handle)
         require(current == info.entries) { "Archive changed; reopen it" }
-        require(current.none { it.encrypted }) { "Password-protected ZIPs are not supported yet" }
+        val targets = selectEntries(current, selectedIndices)
+        require(targets.isNotEmpty()) { "No files selected" }
+        require(targets.none { it.encrypted }) { "Password-protected ZIPs are not supported yet" }
         val max = 32L * 1024 * 1024 * 1024
-        require(info.totalBytes <= max) { "Archive exceeds the 32 GB safety limit" }
-        val plan = layout(info.name, current, flatten)
+        val targetBytes = targets.fold(0L) { total, entry -> Math.addExact(total, entry.size) }
+        require(targetBytes <= max) { "Archive exceeds the 32 GB safety limit" }
+        val plan = layout(info.name, targets, flatten)
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         fun create(dir: Uri, mime: String, name: String): Uri =
             DocumentsContract.createDocument(resolver, dir, mime, name) ?: throw IOException("Cannot create " + name)
@@ -81,7 +99,7 @@ internal class ArchiveEngine(private val resolver: ContentResolver) {
             return dir
         }
         var remaining = max
-        current.forEachIndexed { index, entry ->
+        targets.forEachIndexed { index, entry ->
             checkCancelled()
             val path = plan.path(entry.path)
             onEntry(index, path)
