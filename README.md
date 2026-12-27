@@ -6,7 +6,7 @@ A lightweight, offline-first Android archive utility. The initial development bu
 
 Android CI tests the Rust core and Android unit tests, then builds R8-optimized, resource-shrunk signed release APKs for arm64-v8a, armeabi-v7a, x86_64 and universal on pushes and manual runs. Pull requests run tests without signing secrets. Configure KEYSTORE_BASE64, STORE_PASSWORD and KEY_PASSWORD in repository Actions secrets; the keystore alias is upload. Download APKs from Actions after a successful run.
 
-Local prerequisites: JDK 17, Gradle 9.7.1, Android SDK 36, NDK 28.2.13676358, stable Rust and cargo-ndk 4.1.2. Set ANDROID_NDK_HOME to your NDK directory.
+Local prerequisites: JDK 17, Gradle 9.7.1, Android SDK 37.1, NDK 28.2.13676358, stable Rust and cargo-ndk 4.1.2. Set ANDROID_NDK_HOME to your NDK directory.
 
 ```sh
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android

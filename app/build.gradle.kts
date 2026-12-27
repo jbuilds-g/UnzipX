@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.jbuilds.unzipx"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "com.jbuilds.unzipx"
         minSdk = 24
