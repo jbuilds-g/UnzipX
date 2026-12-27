@@ -1,63 +1,68 @@
 package com.jbuilds.unzipx.ui.screens
 
-import com.jbuilds.unzipx.ui.components.*
-import android.app.Application
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.os.Bundle
-import android.graphics.BitmapFactory
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewModelScope
-import com.jbuilds.unzipx.archive.*
-import kotlinx.coroutines.*
-import java.util.Locale
-
+import com.jbuilds.unzipx.ui.components.SettingsChoiceRow
+import com.jbuilds.unzipx.ui.components.SettingsGroup
+import com.jbuilds.unzipx.ui.components.SettingsIcon
+import com.jbuilds.unzipx.ui.components.SettingsRow
 import com.jbuilds.unzipx.viewmodel.ArchiveModel
+
 @Composable
-internal fun SettingsScreen(model: ArchiveModel, padding: PaddingValues) {
-            Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("System", "Light", "Dark").forEach { mode ->
-                        FilterChip(selected = model.theme == mode, onClick = { model.theme(mode) }, label = { Text(mode) })
-                    }
+internal fun SettingsScreen(model: ArchiveModel) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        SettingsGroup("Appearance") {
+            listOf("System" to Icons.Default.SettingsBrightness, "Light" to Icons.Default.LightMode, "Dark" to Icons.Default.DarkMode)
+                .forEachIndexed { index, (mode, icon) ->
+                    SettingsChoiceRow(
+                        title = mode, selected = model.theme == mode, first = index == 0, last = false,
+                        leadingContent = { SettingsIcon(icon) }, onClick = { model.theme(mode) }
+                    )
                 }
-                Setting("Dynamic colors", "Use your wallpaper colors", model.dynamic, model::dynamic)
-                Setting("AMOLED black", "Pure black background in dark mode", model.amoled, model::amoled)
-                Text("Extraction", style = MaterialTheme.typography.titleMedium)
-                Setting("Smart folder flattening", "Avoid duplicate folders for single-root archives", model.flatten, model::flatten)
-                Text("About", style = MaterialTheme.typography.titleMedium)
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp)) {
-                        Text("UnzipX", style = MaterialTheme.typography.headlineSmall)
-                        Text("0.1.0 · Development")
-                        Text("Offline ZIP extraction · No broad storage permissions")
-                    }
+            ToggleSetting("Dynamic colors", "Use your wallpaper colors", Icons.Default.Palette, model.dynamic, model::dynamic, first = false, last = false)
+            ToggleSetting("AMOLED black", "Pure black background in dark mode", Icons.Default.Contrast, model.amoled, model::amoled, first = false)
+        }
+        SettingsGroup("Extraction") {
+            ToggleSetting("Smart folder flattening", "Avoid duplicate folders for single-root archives", Icons.Default.FolderCopy, model.flatten, model::flatten)
+        }
+        SettingsGroup("About") {
+            SettingsRow("UnzipX", "0.1.0 · Development", leadingContent = { SettingsIcon(Icons.Default.FolderZip) })
+        }
+    }
+}
+
+@Composable
+private fun ToggleSetting(
+    title: String, summary: String, icon: ImageVector, checked: Boolean, onChange: (Boolean) -> Unit,
+    first: Boolean = true, last: Boolean = true
+) {
+    SettingsRow(
+        title = title, summary = summary, first = first, last = last,
+        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        leadingContent = { SettingsIcon(icon) },
+        trailingContent = {
+            Switch(
+                checked = checked, onCheckedChange = null,
+                thumbContent = {
+                    Icon(
+                        if (checked) Icons.Default.Check else Icons.Default.Close,
+                        null, modifier = Modifier.size(SwitchDefaults.IconSize)
+                    )
                 }
-            }
+            )
+        }
+    )
 }

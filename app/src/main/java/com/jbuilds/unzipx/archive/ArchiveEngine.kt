@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 data class ArchiveEntry(val index: Int, val path: String, val size: Long, val compressed: Long, val directory: Boolean, val encrypted: Boolean)
 data class ArchiveInfo(val uri: Uri, val name: String, val entries: List<ArchiveEntry>) {
-    val totalBytes: Long get() = entries.fold(0L) { total, entry -> Math.addExact(total, entry.size) }
+    val totalBytes: Long = entries.fold(0L) { total, entry -> Math.addExact(total, entry.size) }
 }
 internal data class Layout(val root: String, val strip: String?) {
     fun path(entry: String): String = if (strip == null) entry else entry.removePrefix(strip).removePrefix("/")
@@ -40,15 +40,24 @@ internal fun toggleEntrySelection(entries: List<ArchiveEntry>, selected: Set<Int
 internal class ArchiveEngine(private val resolver: ContentResolver) {
     private val cancelled = AtomicBoolean(false)
     @Volatile private var active: Long = 0
+    @Volatile private var lastProgress: Long = 0
+    val isCancelled: Boolean get() = cancelled.get()
     fun cancel() { cancelled.set(true); active.takeIf { it != 0L }?.let(NativeZip::cancel) }
-    fun progress(): Long = active.takeIf { it != 0L }?.let(NativeZip::progress) ?: 0
-    private fun checkCancelled() { if (cancelled.get()) throw IOException("Cancelled") }
+    fun progress(): Long = active.takeIf { it != 0L }?.let(NativeZip::progress) ?: lastProgress
+    fun checkCancelled() { if (cancelled.get()) throw IOException("Cancelled") }
     private fun <T> session(uri: Uri, block: (Long) -> T): T {
         checkCancelled()
         val handle = resolver.openFileDescriptor(uri, "r")?.use { NativeZip.open(it.fd) }
             ?: throw IOException("Cannot open archive")
         active = handle
-        try { checkCancelled(); return block(handle) } finally { active = 0; NativeZip.close(handle) }
+        try {
+            checkCancelled()
+            return block(handle)
+        } finally {
+            lastProgress = NativeZip.progress(handle)
+            active = 0
+            NativeZip.close(handle)
+        }
     }
     private fun entries(handle: Long): List<ArchiveEntry> {
         val data = JSONArray(NativeZip.list(handle))
@@ -67,9 +76,10 @@ internal class ArchiveEngine(private val resolver: ContentResolver) {
         require(entries(handle) == info.entries) { "Archive changed; reopen it" }
         NativeZip.preview(handle, entry.index)
     }
-    fun deleteArchive(uri: Uri): Boolean = runCatching {
-        DocumentsContract.deleteDocument(resolver, uri)
-    }.getOrDefault(false)
+    fun deleteArchive(uri: Uri): Boolean {
+        checkCancelled()
+        return runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+    }
     fun extract(info: ArchiveInfo, tree: Uri, flatten: Boolean, selectedIndices: Set<Int>? = null, onEntry: (Int, String) -> Unit): Uri = session(info.uri) { handle ->
         val current = entries(handle)
         require(current == info.entries) { "Archive changed; reopen it" }
@@ -119,6 +129,7 @@ internal class ArchiveEngine(private val resolver: ContentResolver) {
                 throw e
             }
         }
+        checkCancelled()
         root
     }
 }

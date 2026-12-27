@@ -20,11 +20,11 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 
 ## Initial scope
 
-ZIP (stored and deflate), seekable SAF input and direct descriptor output, central-directory inspection, archive browsing and search, bounded previews, fresh output folders and smart single-root flattening. Unsafe paths, symlinks, duplicate entries, conflicting file/directory paths and excessive expansion are rejected. Extraction is sequential and currently runs while the app process is alive; failures can leave completed files in the new folder. The current limits are 100,000 entries, 16 MiB metadata paths, 32 GiB extraction output and 16 MiB preview input. Providers without seekable input are not yet supported. These are preliminary guardrails, not a security audit.
+ZIP (stored and deflate), seekable SAF input and direct descriptor output, central-directory inspection, hierarchical archive browsing with breadcrumbs and search, file and folder selection, bounded previews, fresh output folders and smart single-root flattening. The optional delete-original action requires successful full extraction. Extraction history is saved locally, including interrupted jobs. Unsafe paths, symlinks, duplicate entries, conflicting file/directory paths and excessive expansion are rejected. Extraction is sequential and currently runs while the app process is alive; failures can leave completed files in the new folder. The current limits are 100,000 entries, 16 MiB metadata paths, 32 GiB extraction output and 16 MiB preview input. Providers without seekable input are not yet supported. These are preliminary guardrails, not a security audit.
 
 ## Roadmap
 
 - UniFFI, multi-format libarchive/7-Zip backend, 7z/RAR/TAR/XZ/Zstandard support.
 - WorkManager foreground notifications, persistent jobs, bounded parallel extraction and available-space checks.
-- Password support and biometric vault, selective/batch extraction, PDF preview, DocumentsProvider, split archives and repair.
+- Password support and biometric vault, batch extraction, PDF preview, DocumentsProvider, split archives and repair.
 - Real-device performance measurements, fuzzing and release AAB distribution. The plan's size, memory and startup targets are not yet verified.
