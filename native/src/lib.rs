@@ -171,6 +171,106 @@ pub extern "system" fn Java_com_jbuilds_unzipx_archive_NativeZip_close(_: JNIEnv
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Seek, SeekFrom};
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc: u32 = 0xFFFF_FFFF;
+        for &byte in data {
+            crc ^= byte as u32;
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+            }
+        }
+        !crc
+    }
+
+    struct TestEntry<'a> {
+        name: &'a str,
+        data: &'a [u8],
+        unix_mode: u32,
+        corrupt_crc: bool,
+    }
+
+    fn build_stored_zip(entries: &[TestEntry<'_>]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut central = Vec::new();
+        for entry in entries {
+            let offset = out.len() as u32;
+            let name_bytes = entry.name.as_bytes();
+            let crc = crc32(entry.data) ^ if entry.corrupt_crc { 0xDEAD_BEEF } else { 0 };
+            let size = entry.data.len() as u32;
+
+            // Local file header (30 bytes)
+            out.extend_from_slice(&0x0403_4B50u32.to_le_bytes());
+            out.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            out.extend_from_slice(&0u16.to_le_bytes());  // flags
+            out.extend_from_slice(&0u16.to_le_bytes());  // method: store
+            out.extend_from_slice(&0u16.to_le_bytes());  // mod time
+            out.extend_from_slice(&0u16.to_le_bytes());  // mod date
+            out.extend_from_slice(&crc.to_le_bytes());
+            out.extend_from_slice(&size.to_le_bytes());
+            out.extend_from_slice(&size.to_le_bytes());
+            out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());  // extra len
+            out.extend_from_slice(name_bytes);
+            out.extend_from_slice(entry.data);
+
+            // Central directory header (46 bytes)
+            central.extend_from_slice(&0x0201_4B50u32.to_le_bytes());
+            central.extend_from_slice(&((3u16 << 8) | 20u16).to_le_bytes()); // version made by: Unix
+            central.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            central.extend_from_slice(&0u16.to_le_bytes());  // flags
+            central.extend_from_slice(&0u16.to_le_bytes());  // method: store
+            central.extend_from_slice(&0u16.to_le_bytes());  // mod time
+            central.extend_from_slice(&0u16.to_le_bytes());  // mod date
+            central.extend_from_slice(&crc.to_le_bytes());
+            central.extend_from_slice(&size.to_le_bytes());
+            central.extend_from_slice(&size.to_le_bytes());
+            central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());  // extra len
+            central.extend_from_slice(&0u16.to_le_bytes());  // comment len
+            central.extend_from_slice(&0u16.to_le_bytes());  // disk start
+            central.extend_from_slice(&0u16.to_le_bytes());  // internal attrs
+            central.extend_from_slice(&(entry.unix_mode << 16).to_le_bytes()); // external attrs
+            central.extend_from_slice(&offset.to_le_bytes());
+            central.extend_from_slice(name_bytes);
+        }
+        let cd_offset = out.len() as u32;
+        let cd_size = central.len() as u32;
+        out.extend_from_slice(&central);
+
+        // End of central directory record (22 bytes)
+        out.extend_from_slice(&0x0605_4B50u32.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // disk number
+        out.extend_from_slice(&0u16.to_le_bytes()); // cd start disk
+        out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_offset.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // comment len
+        out
+    }
+
+    fn temp_zip_file(name: &str, bytes: &[u8]) -> (std::path::PathBuf, File) {
+        let mut path = std::env::temp_dir();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        path.push(format!("unzipx_test_{name}_{}_{nanos}.zip", std::process::id()));
+        let mut f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        f.write_all(bytes).unwrap();
+        f.seek(SeekFrom::Start(0)).unwrap();
+        (path, f)
+    }
+
     #[test]
     fn rejects_traversal_and_absolute_paths() {
         for name in ["../evil", "a/../evil", "/etc/passwd", "C:/evil", "a\\evil", "a//b", "./b", "a\0b"] {
@@ -179,6 +279,13 @@ mod tests {
         assert_eq!(safe_path("folder/file.txt", false).unwrap(), "folder/file.txt");
         assert_eq!(safe_path("folder/", true).unwrap(), "folder");
     }
+
+    #[test]
+    fn rejects_excessive_path_depth() {
+        let deep = vec!["a"; 65].join("/");
+        assert!(safe_path(&deep, false).is_err());
+    }
+
     #[test]
     fn quota_stops_before_writing_over_limit() {
         let mut out = Vec::new();
@@ -186,10 +293,120 @@ mod tests {
         assert!(copy_bounded(&mut data, &mut out, 5, 6, &AtomicBool::new(false), &AtomicU64::new(0)).is_err());
         assert!(out.is_empty());
     }
+
     #[test]
     fn cancelled_copy_does_not_write() {
         let mut out = Vec::new();
         assert!(copy_bounded(&mut &b"x"[..], &mut out, 10, 1, &AtomicBool::new(true), &AtomicU64::new(0)).is_err());
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn inspects_and_extracts_real_zip_with_valid_crc() {
+        let bytes = build_stored_zip(&[
+            TestEntry { name: "docs/", data: b"", unix_mode: 0o040755, corrupt_crc: false },
+            TestEntry { name: "docs/hello.txt", data: b"hello unzipx", unix_mode: 0o100644, corrupt_crc: false },
+        ]);
+        let (path, file) = temp_zip_file("valid", &bytes);
+        let archive = ZipArchive::new(file).unwrap();
+        let entries = inspect(&archive).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert!(entries[0].directory);
+        assert_eq!(entries[1].path, "docs/hello.txt");
+
+        let session = Session {
+            archive: Mutex::new(archive),
+            entries,
+            cancelled: AtomicBool::new(false),
+            written: AtomicU64::new(0),
+        };
+        let mut extracted = Vec::new();
+        let written = extract(&session, 1, &mut extracted, 1024).unwrap();
+        assert_eq!(written, 12);
+        assert_eq!(extracted, b"hello unzipx");
+        assert_eq!(session.written.load(Ordering::Relaxed), 12);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_corrupted_crc_during_extraction() {
+        let bytes = build_stored_zip(&[
+            TestEntry { name: "bad.txt", data: b"tampered", unix_mode: 0o100644, corrupt_crc: true },
+        ]);
+        let (path, file) = temp_zip_file("bad_crc", &bytes);
+        let archive = ZipArchive::new(file).unwrap();
+        let entries = inspect(&archive).unwrap();
+        let session = Session {
+            archive: Mutex::new(archive),
+            entries,
+            cancelled: AtomicBool::new(false),
+            written: AtomicU64::new(0),
+        };
+        let mut extracted = Vec::new();
+        assert!(extract(&session, 0, &mut extracted, 1024).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_symlink_and_special_file_entries() {
+        let symlink_zip = build_stored_zip(&[
+            TestEntry { name: "link", data: b"/etc/passwd", unix_mode: 0o120777, corrupt_crc: false },
+        ]);
+        let (p1, f1) = temp_zip_file("symlink", &symlink_zip);
+        assert!(inspect(&ZipArchive::new(f1).unwrap()).is_err());
+        let _ = std::fs::remove_file(p1);
+
+        let fifo_zip = build_stored_zip(&[
+            TestEntry { name: "pipe", data: b"", unix_mode: 0o010644, corrupt_crc: false },
+        ]);
+        let (p2, f2) = temp_zip_file("fifo", &fifo_zip);
+        assert!(inspect(&ZipArchive::new(f2).unwrap()).is_err());
+        let _ = std::fs::remove_file(p2);
+    }
+
+    #[test]
+    fn rejects_duplicate_and_conflicting_paths() {
+        let dup_zip = build_stored_zip(&[
+            TestEntry { name: "same.txt", data: b"a", unix_mode: 0o100644, corrupt_crc: false },
+            TestEntry { name: "same.txt", data: b"b", unix_mode: 0o100644, corrupt_crc: false },
+        ]);
+        let (p1, f1) = temp_zip_file("dup", &dup_zip);
+        assert!(inspect(&ZipArchive::new(f1).unwrap()).is_err());
+        let _ = std::fs::remove_file(p1);
+
+        let conflict_zip = build_stored_zip(&[
+            TestEntry { name: "item", data: b"file", unix_mode: 0o100644, corrupt_crc: false },
+            TestEntry { name: "item/child.txt", data: b"child", unix_mode: 0o100644, corrupt_crc: false },
+        ]);
+        let (p2, f2) = temp_zip_file("conflict", &conflict_zip);
+        assert!(inspect(&ZipArchive::new(f2).unwrap()).is_err());
+        let _ = std::fs::remove_file(p2);
+    }
+
+    #[test]
+    fn rejects_malformed_central_directory() {
+        let (path, file) = temp_zip_file("malformed", b"PK\x03\x04not-a-real-zip");
+        assert!(ZipArchive::new(file).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_cancelled_extraction_of_real_zip() {
+        let bytes = build_stored_zip(&[
+            TestEntry { name: "big.bin", data: b"abcdef", unix_mode: 0o100644, corrupt_crc: false },
+        ]);
+        let (path, file) = temp_zip_file("cancel", &bytes);
+        let archive = ZipArchive::new(file).unwrap();
+        let entries = inspect(&archive).unwrap();
+        let session = Session {
+            archive: Mutex::new(archive),
+            entries,
+            cancelled: AtomicBool::new(true),
+            written: AtomicU64::new(0),
+        };
+        let mut extracted = Vec::new();
+        assert!(extract(&session, 0, &mut extracted, 1024).is_err());
+        assert!(extracted.is_empty());
+        let _ = std::fs::remove_file(path);
     }
 }

@@ -19,11 +19,12 @@ class MainActivity : ComponentActivity() {
     private var incoming by mutableStateOf<Uri?>(null)
 
     @Suppress("DEPRECATION")
-    private fun receive(intent: Intent): Uri? = when (intent.action) {
-        Intent.ACTION_VIEW -> intent.data
-        Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-        else -> null
-    }?.takeIf { it.scheme == "content" }
+    private fun receive(intent: Intent): Uri? =
+        when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            else -> null
+        }?.takeIf { it.scheme == "content" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,7 +33,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val model: ArchiveModel = viewModel()
             LaunchedEffect(incoming) {
-                incoming?.let { model.open(it); incoming = null }
+                incoming?.let {
+                    model.open(it)
+                    incoming = null
+                }
             }
             UnzipTheme(model) { UnzipApp(model) }
         }

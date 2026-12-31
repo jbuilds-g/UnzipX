@@ -26,47 +26,64 @@ internal fun PreviewDialog(preview: Preview, close: () -> Unit) {
     val data = preview.bytes
     val image = data != null && ext in imagePreviewTypes
     var decoding by remember(preview) { mutableStateOf(image) }
-    val bitmap by produceState<Bitmap?>(null, preview) {
-        if (image && data != null) {
-            value = withContext(Dispatchers.Default) {
-                runCatching {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
-                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
-                    else {
-                        val options = BitmapFactory.Options().apply {
-                            inSampleSize = 1
-                            while (bounds.outWidth / inSampleSize > 2048 || bounds.outHeight / inSampleSize > 2048) inSampleSize *= 2
+    val bitmap by
+        produceState<Bitmap?>(null, preview) {
+            if (image && data != null) {
+                value =
+                    withContext(Dispatchers.Default) {
+                        runCatching {
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
+                            else {
+                                val options =
+                                    BitmapFactory.Options().apply {
+                                        inSampleSize = 1
+                                        while (
+                                            bounds.outWidth / inSampleSize > 2048 ||
+                                                bounds.outHeight / inSampleSize > 2048
+                                        ) inSampleSize *= 2
+                                    }
+                                BitmapFactory.decodeByteArray(data, 0, data.size, options)
+                            }
                         }
-                        BitmapFactory.decodeByteArray(data, 0, data.size, options)
+                            .getOrNull()
                     }
-                }.getOrNull()
             }
+            decoding = false
         }
-        decoding = false
-    }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(entry.path.substringAfterLast('/')) },
         text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 SelectionContainer {
-                    Text("${entry.path}\n${formatSize(entry.size)} · Compressed: ${formatSize(entry.compressed)}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${entry.path}\n${formatSize(entry.size)} · Compressed: ${formatSize(entry.compressed)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 when {
-                    entry.encrypted -> Text("Password-protected entry. Encrypted previews are not supported yet.")
-                    entry.size > maxPreviewBytes -> Text("This file exceeds the 16 MB preview limit.")
+                    entry.encrypted ->
+                        Text("Password-protected entry. Encrypted previews are not supported yet.")
+                    entry.size > maxPreviewBytes ->
+                        Text("This file exceeds the 16 MB preview limit.")
                     decoding -> CircularProgressIndicator()
-                    bitmap != null -> Image(bitmap!!.asImageBitmap(), "Image preview", Modifier.fillMaxWidth())
+                    bitmap != null ->
+                        Image(bitmap!!.asImageBitmap(), "Image preview", Modifier.fillMaxWidth())
                     data != null && ext in textPreviewTypes -> {
                         val limit = minOf(data.size, 128 * 1024)
                         SelectionContainer { Text(data.copyOf(limit).toString(Charsets.UTF_8)) }
-                        if (limit < data.size) Text("Preview truncated.", style = MaterialTheme.typography.labelSmall)
+                        if (limit < data.size)
+                            Text("Preview truncated.", style = MaterialTheme.typography.labelSmall)
                     }
                     else -> Text("Visual preview unavailable for this file.")
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Close") } }
+        confirmButton = { TextButton(onClick = close) { Text("Close") } },
     )
 }

@@ -45,7 +45,7 @@ internal fun <T> FloatingTabBar(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     showLabels: Boolean = true,
-    isAction: (T) -> Boolean = { false }
+    isAction: (T) -> Boolean = { false },
 ) {
     BoxWithConstraints(modifier.widthIn(max = 420.dp)) {
         val colors = MaterialTheme.colorScheme
@@ -56,12 +56,22 @@ internal fun <T> FloatingTabBar(
         val buttonPadding = 12.dp
         val toolbarPadding = 4.dp
         val gaps = destinations.lastIndex.coerceAtLeast(1)
-        val actionGap = ((maxWidth - toolbarPadding * 2 - iconTarget * destinations.size) / gaps)
-            .coerceIn(0.dp, 8.dp)
+        val actionGap =
+            ((maxWidth - toolbarPadding * 2 - iconTarget * destinations.size) / gaps).coerceIn(
+                0.dp,
+                8.dp,
+            )
         val labelWidth = rememberTextMeasurer().measure(labelFor(current), labelStyle).size.width
-        val widthWithoutLabel = toolbarPadding * 2 + (iconTarget + actionGap) * gaps +
-            buttonPadding * 2 + iconSize + labelGap
-        val showLabel = showLabels && labelWidth <= with(LocalDensity.current) { (maxWidth - widthWithoutLabel).roundToPx() }
+        val widthWithoutLabel =
+            toolbarPadding * 2 +
+                (iconTarget + actionGap) * gaps +
+                buttonPadding * 2 +
+                iconSize +
+                labelGap
+        val showLabel =
+            showLabels &&
+                labelWidth <=
+                    with(LocalDensity.current) { (maxWidth - widthWithoutLabel).roundToPx() }
         val shape = FloatingToolbarDefaults.ContainerShape
 
         HorizontalFloatingToolbar(
@@ -69,14 +79,15 @@ internal fun <T> FloatingTabBar(
             modifier = Modifier.border(1.dp, colors.outline.copy(alpha = 0.65f), shape),
             shape = shape,
             contentPadding = PaddingValues(horizontal = toolbarPadding, vertical = 4.dp),
-            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-                toolbarContainerColor = colors.surfaceContainer
-            )
+            colors =
+                FloatingToolbarDefaults.standardFloatingToolbarColors(
+                    toolbarContainerColor = colors.surfaceContainer,
+                ),
         ) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(actionGap),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 destinations.forEach { destination ->
                     val active = destination == current
@@ -87,16 +98,28 @@ internal fun <T> FloatingTabBar(
                         selected = active
                     }
                     if (isAction(destination)) {
-                        IconButton(onClick = { onSelect(destination) }, modifier = Modifier.width(iconTarget)) {
-                            Icon(icon, contentDescription = label, modifier = Modifier.size(iconSize))
+                        IconButton(
+                            onClick = { onSelect(destination) },
+                            modifier = Modifier.width(iconTarget),
+                        ) {
+                            Icon(
+                                icon,
+                                contentDescription = label,
+                                modifier = Modifier.size(iconSize),
+                            )
                         }
                     } else if (active && showLabel) {
                         FilledTonalButton(
                             onClick = { onSelect(destination) },
                             modifier = semantics,
-                            contentPadding = PaddingValues(horizontal = buttonPadding, vertical = 10.dp)
+                            contentPadding =
+                                PaddingValues(horizontal = buttonPadding, vertical = 10.dp),
                         ) {
-                            Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
+                            Icon(
+                                icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(iconSize),
+                            )
                             Spacer(Modifier.width(labelGap))
                             Text(label, style = labelStyle, maxLines = 1)
                         }
@@ -105,11 +128,16 @@ internal fun <T> FloatingTabBar(
                             checked = active,
                             onCheckedChange = { onSelect(destination) },
                             modifier = semantics.width(iconTarget),
-                            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                                containerColor = Color.Transparent
-                            )
+                            colors =
+                                IconButtonDefaults.filledTonalIconToggleButtonColors(
+                                    containerColor = Color.Transparent,
+                                ),
                         ) {
-                            Icon(icon, contentDescription = label, modifier = Modifier.size(iconSize))
+                            Icon(
+                                icon,
+                                contentDescription = label,
+                                modifier = Modifier.size(iconSize),
+                            )
                         }
                     }
                 }
